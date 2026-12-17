@@ -16,7 +16,13 @@ jobs:
 
       - name: Sync upstream
         run: |
-          git remote add upstream https://github.com/qfmc7040/KGM_Auto-check-in.git
+          UPSTREAM="https://github.com/qfmc7040/KGM_Auto-check-in.git"
+          # 上游仓库可能已被删除/改名/转私有。不可达时优雅跳过，避免天天飘红、浪费 Actions 配额
+          if ! git ls-remote "$UPSTREAM" HEAD >/dev/null 2>&1; then
+            echo "⚠️ 上游不可达（已删除/改名/私有化？），跳过同步"
+            exit 0
+          fi
+          git remote add upstream "$UPSTREAM"
           git fetch upstream
           git checkout main
           git config user.name github-actions[bot]
