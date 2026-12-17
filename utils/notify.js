@@ -77,9 +77,15 @@ async function sendWxPusher(title, content, appToken, uid) {
     body: JSON.stringify({ appToken, summary: String(title).slice(0, 20), content, contentType: 1, uids: [uid] }),
   })
   const data = await resp.json().catch(() => null)
-  // WxPusher 业务码 code===1000 才算成功，必须解析响应体
+  // 外层 code===1000 只代表请求受理；真正送达要看 data[].code（1000=成功，1001=未订阅等）
   if (!data || data.code !== 1000) {
     printRed(`WxPusher发送失败: ${(data && data.msg) || `HTTP ${resp.status}`}`)
+    return false
+  }
+  const items = Array.isArray(data.data) ? data.data : []
+  const bad = items.find((it) => it && it.code !== 1000)
+  if (bad) {
+    printRed(`WxPusher未送达: ${bad.status || `code=${bad.code}`}`)
     return false
   }
   return true
