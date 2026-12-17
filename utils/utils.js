@@ -9,7 +9,11 @@ function delay(ms) {
 // 运行api服务
 function startService() {
 
-  let api = spawn("npm", ["run", "apiService"])
+  // detached: 让 npm 及其真正的 Express 子进程成为独立进程组，便于 close_api 整组强杀
+  let api = spawn("npm", ["run", "apiService"], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
 
   api.stdout.on('data', data => {
     // console.log(`${data}`)
@@ -29,7 +33,14 @@ function startService() {
 
 // 关闭api服务
 function close_api(api) {
-  api.kill()
+  if (!api || !api.pid) return
+  try {
+    // 杀整个进程组（npm + 真正的 Express 服务）；仅 api.kill() 只杀 npm，
+    // 会导致 3000 端口一直被占，下次 startService 报 EADDRINUSE。
+    process.kill(-api.pid, 'SIGKILL')
+  } catch (e) {
+    try { api.kill('SIGKILL') } catch (_) { /* 已退出 */ }
+  }
 }
 
 // 发送请求
@@ -53,4 +64,23 @@ async function send(path, method, headers, timeoutMs = 15000) {
   }
 }
 
-export { delay, startService, close_api, send }
+// 等待本地 api 服务就绪：轮询探测端口，替代盲目 delay，修冷启动竞态
+async function waitForApi(base = "http://127.0.0.1:3000", timeoutMs = 20000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 2000)
+      // 任意 HTTP 响应（含 4xx/5xx）都说明服务已在监听端口
+      await fetch(base + "/user/detail", { method: "GET", signal: controller.signal })
+      clearTimeout(timer)
+      return true
+    } catch (err) {
+      // 连接被拒等服务未就绪，稍后重试
+      await delay(500)
+    }
+  }
+  throw new Error(`本地 API 服务在 ${timeoutMs}ms 内未就绪`)
+}
+
+export { delay, startService, close_api, send, waitForApi }
