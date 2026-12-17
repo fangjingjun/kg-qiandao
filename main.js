@@ -2,6 +2,7 @@ import { printBlue, printGreen, printMagenta, printRed, printYellow } from "./ut
 import { hasSecretWriteToken, setRepoSecret } from "./utils/githubSecrets.js";
 import { maskDisplayName, maskIdentifier, sanitizeForLog, summarizeResponse } from "./utils/safeLog.js";
 import { close_api, delay, send, startService } from "./utils/utils.js";
+import { writeCheckinLog } from "./utils/checkinLog.js";
 
 async function main() {
 
@@ -28,6 +29,7 @@ async function main() {
   const date = yyyy + '-' + MM + '-' + DD
 
   const errorMsg = {}
+  const results = []
   try {
     // 开始签到
     for (const user of userinfo) {
@@ -41,6 +43,7 @@ async function main() {
           msg: `token过期或账号不存在, userid: ${safeUserId}`,
           data: summarizeResponse(userDetail)
         }
+        results.push({ date, account: safeUserId, vipEnd: "—", listen: "token过期", adCount: "—" })
         continue
       }
       const safeNickname = maskDisplayName(userDetail.data.nickname)
@@ -64,22 +67,28 @@ async function main() {
       // 听歌获取vip
       const listen = await send(`/youth/listen/song?timestrap=${Date.now()}`, "GET", headers)
 
+      let listenResult
       if (listen.status === 1) {
+        listenResult = "领取成功"
         printGreen("听歌领取成功")
       } else if (listen.error_code === 130012) {
+        listenResult = "今日已领取"
         printGreen("今日已领取")
       } else {
+        listenResult = "失败"
         errorMsg[`${safeNickname} listen`] = summarizeResponse(listen)
         printRed("听歌领取失败")
       }
 
       printYellow("开始领取VIP...")
+      let adCount = 0
       for (let i = 1; i <= 8; i++) {
         // ad获取vip
         const ad = await send(`/youth/vip?timestrap=${Date.now()}`, "GET", headers)
         // 签到出现问题
         // errorMsg[`${safeNickname} ad${i}`] = summarizeResponse(ad)
         if (ad.status === 1) {
+          adCount++
           printGreen(`第${i}次领取成功`)
           if (i != 8) {
             await delay(30 * 1000)
@@ -96,17 +105,28 @@ async function main() {
       }
 
       const vip_details = await send(`/user/vip/detail?timestrap=${Date.now()}`, "GET", headers)
+      let vipEnd
       if (vip_details.status === 1) {
+        vipEnd = vip_details.data?.busi_vip?.[0]?.vip_end_time || "未知"
         printBlue(`今天是：${date}`)
-        printBlue(`VIP到期时间：${vip_details.data.busi_vip[0].vip_end_time}\n`)
+        printBlue(`VIP到期时间：${vipEnd}\n`)
       } else {
+        vipEnd = "查询失败"
         printRed("获取失败\n")
         errorMsg[`${safeNickname} vip_details`] = summarizeResponse(vip_details)
       }
+
+      results.push({ date, account: safeNickname, vipEnd, listen: listenResult, adCount })
     }
 
   } finally {
     close_api(api)
+    // 无论本轮是否有异常，都把已收集到的账号结果落盘，供后续 commit 留痕
+    try {
+      writeCheckinLog(results)
+    } catch (e) {
+      printRed(`写入签到记录失败: ${String((e && e.message) || e)}`)
+    }
   }
 
   // 更新secret <USERINFO>
