@@ -69,6 +69,22 @@ async function sendServerChan(title, content, sendkey) {
   return resp.ok
 }
 
+// WxPusher（借公众号推到个人微信）
+async function sendWxPusher(title, content, appToken, uid) {
+  const resp = await fetch('https://wxpusher.zjiecode.com/api/send/message', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appToken, summary: String(title).slice(0, 20), content, contentType: 1, uids: [uid] }),
+  })
+  const data = await resp.json().catch(() => null)
+  // WxPusher 业务码 code===1000 才算成功，必须解析响应体
+  if (!data || data.code !== 1000) {
+    printRed(`WxPusher发送失败: ${(data && data.msg) || `HTTP ${resp.status}`}`)
+    return false
+  }
+  return true
+}
+
 // 邮箱 SMTP（node:net/node:tls 实现的最小客户端，支持隐式TLS 465 与 STARTTLS 587/25）
 function sendMailSMTP(title, content, cfg) {
   return new Promise((resolve, reject) => {
@@ -182,6 +198,9 @@ async function sendNotify(title, content) {
   }
   if (process.env.SERVERCHAN_SENDKEY) {
     channels.push({ name: 'Server酱', fn: () => sendServerChan(title, content, process.env.SERVERCHAN_SENDKEY) })
+  }
+  if (process.env.WXPUSHER_APP_TOKEN && process.env.WXPUSHER_UID) {
+    channels.push({ name: 'WxPusher', fn: () => sendWxPusher(title, content, process.env.WXPUSHER_APP_TOKEN, process.env.WXPUSHER_UID) })
   }
   if (process.env.MAIL_HOST && process.env.MAIL_USER && process.env.MAIL_PASS && process.env.MAIL_TO) {
     channels.push({
