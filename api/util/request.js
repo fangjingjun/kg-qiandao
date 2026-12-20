@@ -129,7 +129,7 @@ const createRequest = (options) => {
           params['signature'] = signatureRegisterParams(params);
           break;
         case 'web':
-          params['signature'] = signatureWebParams(params);
+          params['signature'] = signatureWebParams(params, data);
           break;
         case 'android':
         default:

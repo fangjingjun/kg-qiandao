@@ -2,7 +2,8 @@ import { printBlue, printGreen, printMagenta, printRed, printYellow } from "./ut
 import { hasSecretWriteToken, setRepoSecret } from "./utils/githubSecrets.js";
 import { maskDisplayName, maskIdentifier, sanitizeForLog, summarizeResponse } from "./utils/safeLog.js";
 import { close_api, delay, send, startService, waitForApi } from "./utils/utils.js";
-import { writeCheckinLog } from "./utils/checkinLog.js";
+import { writeCheckinLog, writeStdCheckinLog } from "./utils/checkinLog.js";
+import { runStdAccount } from "./utils/stdCheckin.js";
 import { sendNotify } from "./utils/notify.js";
 
 async function main() {
@@ -36,6 +37,7 @@ async function main() {
 
   const errorMsg = {}
   const results = []
+  const stdResults = []
   try {
     // 开始签到
     for (const user of userinfo) {
@@ -133,6 +135,31 @@ async function main() {
       }
     }
 
+    // ===== 标准版/豪华VIP 任务中心签到（配置了 STD_USERINFO 才跑；异常隔离，不影响概念版） =====
+    const STD_USERINFO = process.env.STD_USERINFO
+    if (STD_USERINFO) {
+      let stdUsers = []
+      try {
+        const parsed = JSON.parse(STD_USERINFO)
+        stdUsers = Array.isArray(parsed) ? parsed : [parsed]
+      } catch (e) {
+        console.error("STD_USERINFO 解析失败:", String((e && e.message) || e))
+      }
+      for (const stdUser of stdUsers) {
+        try {
+          stdResults.push(await runStdAccount(stdUser, date))
+        } catch (err) {
+          stdResults.push({
+            date,
+            account: maskIdentifier(stdUser?.userid || "未知"),
+            result: "异常",
+            progress: "-",
+            message: String((err && err.message) || err).slice(0, 120)
+          })
+        }
+      }
+    }
+
   } finally {
     close_api(api)
     // 无论本轮是否有异常，都把已收集到的账号结果落盘，供后续 commit 留痕
@@ -140,6 +167,11 @@ async function main() {
       writeCheckinLog(results)
     } catch (e) {
       printRed(`写入签到记录失败: ${String((e && e.message) || e)}`)
+    }
+    try {
+      writeStdCheckinLog(stdResults)
+    } catch (e) {
+      printRed(`写入标准版签到记录失败: ${String((e && e.message) || e)}`)
     }
   }
 
@@ -165,10 +197,16 @@ async function main() {
   // 构建并发送通知（放在 secret 更新之后、抛错之前，确保始终执行）
   const successCount = results.filter(r => r.listen === '领取成功' || r.listen === '今日已领取').length
   const failCount = results.length - successCount
-  const title = `酷狗签到${failCount > 0 ? '异常' : '成功'} ${date}`
+  const stdIssue = stdResults.some(r => r.result === '失败' || r.result === '异常')
+  const title = `酷狗签到${failCount > 0 || stdIssue ? '异常' : '成功'} ${date}`
   let content = `📅 ${date}\n📊 账号 ${results.length}｜✅ ${successCount}｜❌ ${failCount}`
   for (const r of results) {
     content += `\n\n【${r.account}】\n  🎵 听歌: ${r.listen}\n  🎁 领取: ${r.adCount} 次\n  ⏰ VIP到期: ${r.vipEnd}`
+  }
+  for (const r of stdResults) {
+    content += `\n\n【标准版·${r.account}】\n  🎁 豪华VIP: ${r.result}`
+      + (r.progress && r.progress !== '-' ? ` · 进度 ${r.progress}` : '')
+      + (r.message ? ` · ${r.message}` : '')
   }
   try {
     await sendNotify(title, content)

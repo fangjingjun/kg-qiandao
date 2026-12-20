@@ -1,8 +1,12 @@
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const HEADER =
   "# 签到记录\n\n> 由 main workflow 每天自动追加，记录每个账号当日领取结果，方便不回看 Actions 日志也能核对。\n\n" +
   "| 日期 | 账号 | VIP到期时间 | 听歌 | 领取次数 |\n|---|---|---|---|---|\n";
+
+const STD_HEADER_MARK = "| 日期 | 账号 | 结果 | 进度 | 说明 |";
+const STD_HEADER =
+  "\n## 标准版/豪华VIP\n\n" + STD_HEADER_MARK + "\n|---|---|---|---|---|\n";
 
 function cell(value) {
   // 防止 | 破坏 markdown 表格
@@ -25,4 +29,23 @@ function writeCheckinLog(entries) {
   appendFileSync(file, lines.join("\n") + "\n");
 }
 
-export { writeCheckinLog };
+function writeStdCheckinLog(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return;
+  }
+  const file = process.env.CHECKIN_LOG_FILE || "checkin-log.md";
+  if (!existsSync(file)) {
+    writeFileSync(file, HEADER);
+  }
+  const text = readFileSync(file, "utf8");
+  if (!text.includes(STD_HEADER_MARK)) {
+    appendFileSync(file, STD_HEADER);
+  }
+  const lines = entries.map(
+    (e) =>
+      `| ${cell(e.date)} | ${cell(e.account)} | ${cell(e.result)} | ${cell(e.progress)} | ${cell(e.message)} |`
+  );
+  appendFileSync(file, lines.join("\n") + "\n");
+}
+
+export { writeCheckinLog, writeStdCheckinLog };

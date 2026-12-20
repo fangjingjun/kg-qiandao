@@ -43,6 +43,7 @@ jobs:
         run: npm run main
         env:
           USERINFO: ${{ secrets.USERINFO }}
+          STD_USERINFO: ${{ secrets.STD_USERINFO }}
           PAT: ${{ secrets.PAT }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           # 通知渠道（全部可选，配了哪个发哪个）
