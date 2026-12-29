@@ -92,4 +92,9 @@ jobs:
             exit 0
           fi
           git commit -m "chore: checkin log (run ${{ github.run_id }})"
-          git push origin HEAD:${{ github.ref_name }}
+          # 仓库在运行期间被别的提交推进时 push 会被拒，rebase 后重试一次
+          git push origin HEAD:${{ github.ref_name }} || {
+            echo "首次推送被拒，rebase 到远端后重试"
+            git pull --rebase --autostash origin ${{ github.ref_name }}
+            git push origin HEAD:${{ github.ref_name }}
+          }
