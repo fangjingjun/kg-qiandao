@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
   # push:
   schedule:
+    # 主时段：北京 01:10
     - cron: '10 17 * * *'
+    # 兜底时段：北京 06:17。GitHub 的 schedule 常延迟数小时、偶尔整次丢弃，
+    # 属主时段已成功签到，"检查今日是否已签到"会让本时段直接跳过，不会重复领奖/推送。
+    - cron: '17 22 * * *'
 permissions:
   contents: write
 jobs:
@@ -39,7 +43,18 @@ jobs:
       - name: 安装依赖
         run: cd api && npm ci --no-fund --no-audit
         if: ${{ steps.cache-npm.outputs.cache-hit != 'true' }}
+      - name: 检查今日是否已签到
+        id: today
+        run: |
+          today=$(TZ=Asia/Shanghai date +%F)
+          if grep -q "^| ${today} |" checkin-log.md 2>/dev/null; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::今日 ${today} 已有签到记录，跳过签到步骤"
+          else
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: 签到
+        if: steps.today.outputs.done != 'true'
         run: npm run main
         env:
           USERINFO: ${{ secrets.USERINFO }}
