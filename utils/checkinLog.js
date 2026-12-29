@@ -13,6 +13,15 @@ function cell(value) {
   return String(value ?? "—").replace(/\|/g, "\\|");
 }
 
+function appendNewLines(file, lines) {
+  // 同一天可能被"主时段+兜底时段"或手动重跑多次触发，重复行不再追加
+  const seen = new Set(readFileSync(file, "utf8").split("\n").map((l) => l.trimEnd()));
+  const fresh = lines.filter((l) => !seen.has(l.trimEnd()));
+  if (fresh.length > 0) {
+    appendFileSync(file, fresh.join("\n") + "\n");
+  }
+}
+
 function writeCheckinLog(entries) {
   if (!Array.isArray(entries) || entries.length === 0) {
     return;
@@ -26,7 +35,7 @@ function writeCheckinLog(entries) {
     (e) =>
       `| ${cell(e.date)} | ${cell(e.account)} | ${cell(e.vipEnd)} | ${cell(e.listen)} | ${cell(e.adCount)} |`
   );
-  appendFileSync(file, lines.join("\n") + "\n");
+  appendNewLines(file, lines);
 }
 
 function writeStdCheckinLog(entries) {
@@ -45,7 +54,7 @@ function writeStdCheckinLog(entries) {
     (e) =>
       `| ${cell(e.date)} | ${cell(e.account)} | ${cell(e.result)} | ${cell(e.progress)} | ${cell(e.message)} |`
   );
-  appendFileSync(file, lines.join("\n") + "\n");
+  appendNewLines(file, lines);
 }
 
 export { writeCheckinLog, writeStdCheckinLog };
