@@ -1,0 +1,99 @@
+name: watchdog
+on:
+  workflow_dispatch:
+  # push:
+  schedule:
+    # 独立看门狗：北京 12:10。main 的两个时段此时都已落地，
+    # 若当天 checkin-log.md 仍无记录（含 main 整个 workflow startup_failure 的情况），
+    # 由本 workflow 直接补签；已有记录则"检查今日是否已签到"会跳过。
+    - cron: '10 4 * * *'
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v6
+      - name: 创建node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: ./api/package-lock.json
+      - name: 🔧 检查GitHub CLI
+        run: |
+          if ! command -v gh >/dev/null 2>&1; then
+            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
+            sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+            sudo apt update
+            sudo apt install gh -y
+          fi
+          gh --version
+      - name: Cache node_modules in api directory
+        id: cache-npm
+        uses: actions/cache@v5
+        with:
+          path: ./api/node_modules
+          key: ${{ runner.os }}-node-${{ hashFiles('./api/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+      - name: 安装依赖
+        run: cd api && npm ci --no-fund --no-audit
+        if: ${{ steps.cache-npm.outputs.cache-hit != 'true' }}
+      - name: 检查今日是否已签到
+        id: today
+        run: |
+          today=$(TZ=Asia/Shanghai date +%F)
+          if grep -q "^| ${today} |" checkin-log.md 2>/dev/null; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::今日 ${today} 已有签到记录，跳过签到步骤"
+          else
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 签到
+        if: steps.today.outputs.done != 'true'
+        run: npm run main
+        env:
+          USERINFO: ${{ secrets.USERINFO }}
+          STD_USERINFO: ${{ secrets.STD_USERINFO }}
+          PAT: ${{ secrets.PAT }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          # 通知渠道（全部可选，配了哪个发哪个）
+          BARK_KEY: ${{ secrets.BARK_KEY }}
+          BARK_GROUP: ${{ secrets.BARK_GROUP }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          DINGTALK_BOT_KEY: ${{ secrets.DINGTALK_BOT_KEY }}
+          DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
+          MAIL_HOST: ${{ secrets.MAIL_HOST }}
+          MAIL_PORT: ${{ secrets.MAIL_PORT }}
+          MAIL_USER: ${{ secrets.MAIL_USER }}
+          MAIL_PASS: ${{ secrets.MAIL_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+      - name: 提交签到记录
+        # always(): 即使签到步骤因异常变红，本步仍执行，把已落盘的 checkin-log.md 提交上去
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ ! -f checkin-log.md ]; then
+            echo "未生成 checkin-log.md，跳过提交"
+            exit 0
+          fi
+          git add checkin-log.md
+          if git diff --staged --quiet; then
+            echo "签到记录无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore: checkin log (run ${{ github.run_id }})"
+          # 仓库在运行期间被别的提交推进时 push 会被拒，rebase 后重试一次
+          git push origin HEAD:${{ github.ref_name }} || {
+            echo "首次推送被拒，rebase 到远端后重试"
+            git pull --rebase --autostash origin ${{ github.ref_name }}
+            git push origin HEAD:${{ github.ref_name }}
+          }
