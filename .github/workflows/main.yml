@@ -3,13 +3,14 @@ on:
   workflow_dispatch:
   # push:
   schedule:
-    # 主时段：北京 01:10
-    - cron: '10 17 * * *'
-    # 兜底时段：北京 06:17。GitHub 的 schedule 常延迟数小时、偶尔整次丢弃，
-    # 属主时段已成功签到，"检查今日是否已签到"会让本时段直接跳过，不会重复领奖/推送。
-    - cron: '17 22 * * *'
+    # 每 3 小时一次：GitHub 的定时经常延迟数小时甚至整次丢失，多发几次提高落地概率。
+    # 每次都先检查「今日是否已签到」，已签到的后续时段直接跳过，不会重复领取或重复推送。
+    - cron: '10 */3 * * *'
 permissions:
   contents: write
+concurrency:
+  group: kg-qiandao-checkin
+  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
