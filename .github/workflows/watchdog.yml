@@ -9,6 +9,9 @@ on:
     - cron: '10 4 * * *'
 permissions:
   contents: write
+concurrency:
+  group: kg-qiandao-checkin
+  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
